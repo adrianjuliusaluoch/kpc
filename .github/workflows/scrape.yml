@@ -1,0 +1,80 @@
+name: KPC scrape and check
+
+on:
+  workflow_dispatch:
+    inputs:
+      scrape_pages:
+        description: "Pages per search/sort to read (the site allows max 50)"
+        type: number
+        default: 5
+      check_limit:
+        description: "Max listings to re-check per search (0 = skip checks)"
+        type: number
+        default: 1500
+
+concurrency:
+  group: kpc-scrape
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      HF_NAMESPACE: ${{ secrets.HF_NAMESPACE }}
+      HF_BUCKET: ${{ secrets.HF_BUCKET }}
+      HF_S3_KEY_ID: ${{ secrets.HF_S3_KEY_ID }}
+      HF_S3_SECRET: ${{ secrets.HF_S3_SECRET }}
+      PG_CATALOG: ${{ secrets.PG_CATALOG }}
+      SCRAPE_PAGES: ${{ inputs.scrape_pages }}
+      CHECK_LIMIT: ${{ inputs.check_limit }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # the lake (Neon + bucket) is reached directly, before the phone takes over the traffic
+      - name: Pull the lake into a local database
+        id: pull
+        run: python ingestion/lake.py pull
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ secrets.TS_EXIT_NODE }}
+
+      - name: Route traffic through the phone
+        run: |
+          sudo tailscale set --exit-node=${{ secrets.TS_EXIT_NODE }}
+          sleep 5
+          curl -s -m 30 https://www.cloudflare.com/cdn-cgi/trace | grep -E "loc="
+
+      - name: Check the site is reachable
+        run: |
+          curl -sS --fail -m 60 -o /dev/null -A "Mozilla/5.0" \
+            "https://kenyapropertycentre.com/for-rent/nairobi?t=1,2"
+
+      - name: Scrape (all searches, all sorts)
+        run: python ingestion/scrape.py --pages "$SCRAPE_PAGES"
+
+      - name: Check listings still up
+        run: |
+          if [ "$CHECK_LIMIT" != "0" ]; then
+            python ingestion/check.py all --limit "$CHECK_LIMIT"
+          fi
+
+      - name: Stop using the phone
+        if: always()
+        run: sudo tailscale set --exit-node= || true
+
+      - name: Push to the lake
+        if: always() && steps.pull.outcome == 'success'
+        run: python ingestion/lake.py push
