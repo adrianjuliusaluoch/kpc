@@ -41,7 +41,7 @@ jobs:
       # the lake (Neon + bucket) is reached directly, before the phone takes over the traffic
       - name: Pull the lake into a local database
         id: pull
-        run: python ingestion/lake.py pull
+        run: python ingestion/lake.py pull --force
 
       - name: Connect to Tailscale
         uses: tailscale/github-action@v4
@@ -77,4 +77,4 @@ jobs:
 
       - name: Push to the lake
         if: always() && steps.pull.outcome == 'success'
-        run: python ingestion/lake.py push
+        run: python ingestion/lake.py push --force
