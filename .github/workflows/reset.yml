@@ -1,0 +1,46 @@
+name: KPC reset lake (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type RESET to drop the catalog schema and delete the lake files"
+        required: true
+      include_raw:
+        description: "Also delete the raw files (they are the only copy once the lake is gone)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: kpc-scrape
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HF_NAMESPACE: ${{ secrets.HF_NAMESPACE }}
+      HF_BUCKET: ${{ secrets.HF_BUCKET }}
+      HF_S3_KEY_ID: ${{ secrets.HF_S3_KEY_ID }}
+      HF_S3_SECRET: ${{ secrets.HF_S3_SECRET }}
+      PG_CATALOG: ${{ secrets.PG_CATALOG }}
+    steps:
+      - name: Check confirmation
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "RESET" ]; then echo "Type RESET to confirm"; exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Drop the catalog schema and delete the files
+        env:
+          INCLUDE_RAW: ${{ inputs.include_raw }}
+        run: |
+          FLAG=""
+          if [ "$INCLUDE_RAW" = "true" ]; then FLAG="--raw"; fi
+          python ingestion/reset.py $FLAG
