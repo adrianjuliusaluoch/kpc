@@ -1,4 +1,0 @@
-requests
-duckdb
-beautifulsoup4
-lxml
