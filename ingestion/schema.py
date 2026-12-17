@@ -1,12 +1,11 @@
-"""The lake's tables. The bronze table is raw: every value is text exactly as the site shows it,
+"""The lake's tables. The listings table is raw: every value is text exactly as the site shows it,
 except the id, the photo count and the scrape time.
 
-    kenya_property_centre   one row per listing, as first seen on its page. Insert-only.
-    search                  which search (buy / rent / let) first found each listing
-    log                     one row per search/sort crawled in a run
+    listings   one row per listing, as first seen on its page. Insert-only.
+    log        one row per search/sort crawled in a run
 """
 
-table = "kenya_property_centre"
+table = "listings"
 
 columns = {
     # identity
@@ -31,7 +30,6 @@ columns = {
 
 tables = {
     table: columns,
-    "search": {"listing_id": "BIGINT", "search": "VARCHAR", "found_at": "TIMESTAMP"},
     "log": {"started_at": "TIMESTAMP", "search_sort": "VARCHAR", "pages_read": "INTEGER", "new_listings": "INTEGER",
             "site_total": "INTEGER", "ended_at_page": "INTEGER", "outcome": "VARCHAR"},
 }
