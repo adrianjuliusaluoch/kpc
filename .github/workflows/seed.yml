@@ -1,0 +1,46 @@
+name: KPC seed lake from committed DuckDB (one-off)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: kpc-scrape
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HF_NAMESPACE: ${{ secrets.HF_NAMESPACE }}
+      HF_BUCKET: ${{ secrets.HF_BUCKET }}
+      HF_S3_KEY_ID: ${{ secrets.HF_S3_KEY_ID }}
+      HF_S3_SECRET: ${{ secrets.HF_S3_SECRET }}
+      PG_CATALOG: ${{ secrets.PG_CATALOG }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Put the committed database where the scripts expect it
+        run: |
+          test -f seed/kpc.duckdb || { echo "seed/kpc.duckdb not found in the repo"; exit 1; }
+          mkdir -p data
+          cp seed/kpc.duckdb data/kpc.duckdb
+          python - <<'EOF'
+          import duckdb
+          con = duckdb.connect("data/kpc.duckdb", read_only=True)
+          for t in ("kenya_property_centre", "search", "checks", "status", "log"):
+              print(t, con.execute(f"select count(*) from {t}").fetchone()[0])
+          EOF
+
+      - name: Push it to the lake (no pull, no phone, nothing is scraped)
+        run: python ingestion/lake.py push
+
+      - name: Show what the lake now holds
+        run: python ingestion/lake.py status
