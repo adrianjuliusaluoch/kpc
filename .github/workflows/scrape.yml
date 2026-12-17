@@ -47,10 +47,17 @@ jobs:
           ping: ${{ secrets.TS_EXIT_NODE }}
 
       - name: Route traffic through the phone
+        env:
+          EXIT: ${{ secrets.TS_EXIT_NODE }}
         run: |
-          sudo tailscale set --exit-node=${{ secrets.TS_EXIT_NODE }}
+          for i in $(seq 1 12); do
+            if sudo tailscale ping --c 1 --timeout 10s "$EXIT"; then break; fi
+            echo "phone not answering (attempt $i): wake and unlock it"
+            sleep 10
+          done
+          sudo tailscale set --exit-node="$EXIT"
           sleep 5
-          curl -s -m 30 https://www.cloudflare.com/cdn-cgi/trace | grep -E "loc="
+          curl -s -m 60 https://www.cloudflare.com/cdn-cgi/trace | grep -E "loc=" || { echo "not routed through the phone"; exit 1; }
 
       - name: Check the site is reachable
         run: |
