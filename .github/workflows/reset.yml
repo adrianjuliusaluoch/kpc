@@ -1,4 +1,4 @@
-name: KPC reset lake (manual)
+name: KPC Lake Reset
 
 on:
   workflow_dispatch:
