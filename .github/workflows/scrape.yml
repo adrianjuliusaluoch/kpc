@@ -21,8 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
-      TZ: Africa/Nairobi
-      PYTHONUNBUFFERED: "1"
       HF_NAMESPACE: ${{ secrets.HF_NAMESPACE }}
       HF_BUCKET: ${{ secrets.HF_BUCKET }}
       HF_S3_KEY_ID: ${{ secrets.HF_S3_KEY_ID }}
@@ -40,10 +38,6 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Pre-install DuckDB extensions (before the phone route is on)
-        run: |
-          python -c "import duckdb; c = duckdb.connect(); [c.execute(f'INSTALL {e}') for e in ('ducklake', 'postgres', 'httpfs')]"
-
       - name: Connect to Tailscale
         uses: tailscale/github-action@v4
         with:
@@ -52,28 +46,20 @@ jobs:
           tags: tag:ci
           ping: ${{ secrets.TS_EXIT_NODE }}
 
-      - name: Switch to the phone
-        timeout-minutes: 3
+      - name: Route traffic through the phone
         env:
           EXIT: ${{ secrets.TS_EXIT_NODE }}
         run: |
-          ok=0
           for i in $(seq 1 12); do
-            if sudo tailscale ping --c 1 --until-direct=false --timeout 10s "$EXIT"; then ok=1; break; fi
+            if sudo tailscale ping --c 1 --until-direct=false --timeout 10s "$EXIT"; then break; fi
             echo "phone not answering (attempt $i): wake and unlock it"
             sleep 10
           done
-          [ "$ok" = 1 ] || { echo "the phone never answered, stopping"; exit 1; }
-          sudo timeout 30 tailscale set --exit-node="$EXIT"
-
-      - name: Check the route
-        timeout-minutes: 2
-        run: |
-          sleep 10
-          curl -s -m 30 https://www.cloudflare.com/cdn-cgi/trace | grep -E "loc=" || { echo "not routed through the phone"; exit 1; }
+          sudo tailscale set --exit-node="$EXIT"
+          sleep 5
+          curl -s -m 60 https://www.cloudflare.com/cdn-cgi/trace | grep -E "loc=" || { echo "not routed through the phone"; exit 1; }
 
       - name: Check the site is reachable
-        timeout-minutes: 2
         run: |
           curl -sS --fail -m 60 -o /dev/null -A "Mozilla/5.0" \
             "https://kenyapropertycentre.com/for-rent/nairobi?t=1,2"
