@@ -1,4 +1,4 @@
-name: KPC seed lake from the committed DuckDB (one-off)
+name: KPC Lake Seed
 
 on:
   workflow_dispatch:
