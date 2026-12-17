@@ -1,21 +1,18 @@
-"""Kenya Property Centre scrape: reads every page of the searches and sort orders you pick.
+"""Kenya Property Centre scrape: reads the pages of the searches and sort orders you pick and saves the new listings
+to the lake.
 
     python ingestion/scrape.py                  # everything: buy, rent and let, all five sorts
-    python ingestion/scrape.py rent             # rent, all five sorts
     python ingestion/scrape.py rent 2           # rent, sort 2 (most recent)
+    python ingestion/scrape.py 2 --pages 5      # all three searches, sort 2, first 5 pages: the daily run
     python ingestion/scrape.py buy 1 4          # buy, sorts 1 and 4
-    python ingestion/scrape.py let 4            # short lets, sort 4
-    python ingestion/scrape.py rent 1 --pages 5 # only the first 5 pages of each sort (a quick test)
 
 Searches: buy (for sale), rent (for rent), let (short let). Flats and houses, Nairobi.
 Sorts: 1 default, 2 most recent, 3 highest price, 4 lowest price, 5 verification status.
-A partition is one search in one sort ("rent/2"); each is logged in the `log` table when it finishes.
 
-The site only serves the first 50 pages (about 1,000 listings) of any search, however many it says it has, and
-each sort puts a different 1,000 on those pages, so running several sorts reaches more of the listings.
-For each partition the script walks every page it can get. Listings already in kenya_property_centre are skipped
-(a page of listings you already have costs one quick request); new ones are opened and saved. Re-running is safe:
-nothing is overwritten and nothing is saved twice. check.py does the slow re-checking of listings already saved.
+The site only serves the first 50 pages (about 1,000 listings) of any search. For each search and sort the script
+walks the pages it can get. Listings already in the lake are skipped (a page of known listings costs one quick
+request); new ones are opened and saved. Nothing is re-checked or updated afterwards: a listing is saved once,
+as it was when first seen. Re-running is safe.
 """
 import argparse
 import math
@@ -24,7 +21,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-import db
+import lake
+import schema
 import web
 from parser import parse_list_page
 
@@ -66,35 +64,33 @@ def page_is_repeat(cards, seen):
 
 def build_row(card, detail):
     # the listing page is the source; the only thing the results card knows that the page doesn't is the photo count
-    row = {name: detail.get(name) for name in db.columns}
+    row = {name: detail.get(name) for name in schema.columns}
     row["photo_count"] = card.get("photo_count")
     row["scraped_at"] = datetime.now()
     return row
 
 
-def take(con, pool, search, cards, known, tried):
-    """Save the listings on this page that we don't have. Returns how many were saved."""
-    db.record_search(con, [c["listing_id"] for c in cards], search)
+def take(pool, search, cards, known, tried, saved):
+    """Open the listings on this page that we don't have and keep them. Returns how many were kept."""
     fresh = [c for c in cards if c["listing_id"] not in known and c["listing_id"] not in tried]
-    rows, checks = [], []
+    added = 0
     for card, detail, code, result in pool.map(web.fetch_listing, fresh):
         tried.add(card["listing_id"])
-        checks.append((card["listing_id"], datetime.now(), code, result))
         if detail is not None:                      # a listing whose page failed gets no row: it is retried next run
-            rows.append(build_row(card, detail))
+            saved["listings"].append(build_row(card, detail))
+            saved["search"].append({"listing_id": card["listing_id"], "search": search, "found_at": datetime.now()})
             known.add(card["listing_id"])
-    db.insert_listings(con, rows)
-    db.log_checks(con, checks)
-    return len(rows)
+            added += 1
+    return added
 
 
 # ---------------------------------------------------------------- run
-def crawl(con, pool, search, sort, known, tried, pages_limit):
-    """Walk every page of one search in one sort, logging the run. Returns a summary dict."""
+def crawl(pool, search, sort, known, tried, pages_limit, saved):
+    """Walk the pages of one search in one sort. Returns a summary dict."""
     url = f"{searches[search]}&sort={sort}"
     partition = f"{search}/{sort}"
     print(f"\n{partition} ({sorts[sort]})")
-    run_id = db.start_run(con, "scrape", partition)
+    started = datetime.now()
     seen, new, pages_read, last_ok, total, last_page = set(), 0, 0, 0, None, None
     outcome = "interrupted"
     try:
@@ -112,7 +108,7 @@ def crawl(con, pool, search, sort, known, tried, pages_limit):
             if n == 1 and found:
                 total, last_page = found, math.ceil(found / len(cards))
                 print(f"  the site lists {total} listings: about {last_page} pages")
-            added = take(con, pool, search, cards, known, tried)
+            added = take(pool, search, cards, known, tried, saved)
             seen.update(c["listing_id"] for c in cards)
             new += added
             of = f" of about {last_page}" if last_page else ""
@@ -125,19 +121,20 @@ def crawl(con, pool, search, sort, known, tried, pages_limit):
         outcome = "interrupted"
         raise
     finally:
-        db.finish_run(con, run_id, outcome, pages_read=pages_read, new_listings=new, site_total=total,
-                      ended_at_page=last_ok)
-    return {"partition": partition, "pages": pages_read, "new": new, "end_page": last_ok, "total": total,
-            "outcome": outcome, "seen": seen, "search": search}
+        saved["log"].append({"started_at": started, "search_sort": partition, "pages_read": pages_read,
+                             "new_listings": new, "site_total": total, "ended_at_page": last_ok, "outcome": outcome})
+    return {"partition": partition, "pages": pages_read, "new": new, "end_page": last_ok, "outcome": outcome,
+            "seen": len(seen)}
 
 
 def main(chosen_searches, chosen_sorts, pages_limit=max_pages):
     started = time.time()
-    con = db.connect()
-    known = {row[0] for row in con.execute(f"SELECT listing_id FROM {db.table}").fetchall()}
+    con = lake.connect()
+    lake.create_tables(con)
+    known = lake.known_ids(con)
     tried = set()            # listings opened in this run (so one that fails is not retried over and over)
-    before = len(known)
-    print(f"{before} listings in the table; reading {', '.join(chosen_searches)}, "
+    saved = {"listings": [], "search": [], "log": []}
+    print(f"{len(known)} listings in the lake; reading {', '.join(chosen_searches)}, "
           f"sorts {', '.join(map(str, chosen_sorts))}")
 
     summaries = []
@@ -147,28 +144,19 @@ def main(chosen_searches, chosen_sorts, pages_limit=max_pages):
                 for sort in chosen_sorts:
                     if web.blocked.is_set():
                         break
-                    summaries.append(crawl(con, pool, search, sort, known, tried, pages_limit))
+                    summaries.append(crawl(pool, search, sort, known, tried, pages_limit, saved))
                     if summaries[-1]["outcome"] != "finished":
                         break
     finally:
-        db.rebuild_status(con)           # new listings get their status row
+        added = lake.save(con, saved)      # whatever was collected is saved, even after an error
+        con.close()
 
-    after = con.execute(f"SELECT count(*) FROM {db.table}").fetchone()[0]
-    print(f"\ndone in {time.time() - started:.0f}s: {after - before} new listings, {after} in the table")
+    print(f"\ndone in {time.time() - started:.0f}s: {added} new listings saved, {len(known)} in the lake")
     for s in summaries:
-        print(f"  {s['partition']}: {s['pages']} pages read, {len(s['seen'])} listings, {s['new']} new, "
+        print(f"  {s['partition']}: {s['pages']} pages read, {s['seen']} listings, {s['new']} new, "
               + (f"ends at page {s['end_page']}" if s["outcome"] == "finished" else s["outcome"]))
-    for search in chosen_searches:
-        total = max((s["total"] or 0 for s in summaries if s["search"] == search), default=0)
-        if total:
-            have = con.execute("""SELECT count(DISTINCT s.listing_id) FROM search AS s
-                                  JOIN status AS st USING (listing_id)
-                                  WHERE s.search = ? AND st.status = 'active'""", [search]).fetchone()[0]
-            print(f"{search}: {have} of the {total} listings the site shows are in your table and active "
-                  f"({have * 100 // total}%), counting every sort you have run so far")
     if web.blocked.is_set() or any(s["outcome"] != "finished" for s in summaries):
         print("stopped early because the site did not answer or blocked us; run it again later")
-    con.close()
 
 
 if __name__ == "__main__":
