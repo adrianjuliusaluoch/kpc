@@ -78,7 +78,6 @@ def take(pool, search, cards, known, tried, saved):
         tried.add(card["listing_id"])
         if detail is not None:                      # a listing whose page failed gets no row: it is retried next run
             saved["listings"].append(build_row(card, detail))
-            saved["search"].append({"listing_id": card["listing_id"], "search": search, "found_at": datetime.now()})
             known.add(card["listing_id"])
             added += 1
     return added
@@ -133,7 +132,7 @@ def main(chosen_searches, chosen_sorts, pages_limit=max_pages):
     lake.create_tables(con)
     known = lake.known_ids(con)
     tried = set()            # listings opened in this run (so one that fails is not retried over and over)
-    saved = {"listings": [], "search": [], "log": []}
+    saved = {"listings": [], "log": []}
     print(f"{len(known)} listings in the lake; reading {', '.join(chosen_searches)}, "
           f"sorts {', '.join(map(str, chosen_sorts))}")
 
