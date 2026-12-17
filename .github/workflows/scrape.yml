@@ -1,16 +1,16 @@
-name: KPC scrape
+name: KPC Scraper
 
 on:
   workflow_dispatch:
     inputs:
       sorts:
-        description: "Sorts to read: 2 = most recent (daily). Several: '2 1 3'. Empty = all five"
+        description: "Sorts to read. Empty = all five. Or list some: '2' or '2 1 3' (1 default, 2 most recent, 3 highest price, 4 lowest price, 5 verification)"
         type: string
-        default: "2"
+        default: ""
       scrape_pages:
         description: "Pages per search and sort (the site allows max 50)"
         type: number
-        default: 5
+        default: 10
 
 concurrency:
   group: kpc-scrape
@@ -27,7 +27,7 @@ jobs:
       HF_S3_SECRET: ${{ secrets.HF_S3_SECRET }}
       PG_CATALOG: ${{ secrets.PG_CATALOG }}
       SORTS: ${{ inputs.sorts }}
-      SCRAPE_PAGES: ${{ inputs.scrape_pages }}
+      SCRAPE_PAGES: ${{ inputs.scrape_pages || '10' }}
     steps:
       - uses: actions/checkout@v4
 
