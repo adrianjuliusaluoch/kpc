@@ -27,7 +27,7 @@ jobs:
       HF_S3_SECRET: ${{ secrets.HF_S3_SECRET }}
       PG_CATALOG: ${{ secrets.PG_CATALOG }}
       SORTS: ${{ inputs.sorts }}
-      SCRAPE_PAGES: ${{ inputs.scrape_pages || '10' }}
+      SCRAPE_PAGES: ${{ inputs.scrape_pages || '5' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -56,8 +56,13 @@ jobs:
             sleep 10
           done
           sudo tailscale set --exit-node="$EXIT"
-          sleep 5
-          curl -s -m 60 https://www.cloudflare.com/cdn-cgi/trace | grep -E "loc=" || { echo "not routed through the phone"; exit 1; }
+          ok=0
+          for i in $(seq 1 6); do
+            if curl -s -m 20 https://www.cloudflare.com/cdn-cgi/trace | grep -E "loc="; then ok=1; break; fi
+            echo "no traffic through the phone yet (attempt $i)"
+            sleep 5
+          done
+          [ "$ok" = 1 ] || { echo "not routed through the phone"; exit 1; }
 
       - name: Check the site is reachable
         run: |
