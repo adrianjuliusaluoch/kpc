@@ -10,7 +10,7 @@ on:
       scrape_pages:
         description: "Pages per search and sort (the site allows max 50)"
         type: number
-        default: 10
+        default: 5
 
 concurrency:
   group: kpc-scrape
