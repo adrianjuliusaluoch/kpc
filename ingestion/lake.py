@@ -60,7 +60,7 @@ def archive_path(name, run_time):
 
 
 def save(con, saved):
-    """Add what a run collected: saved = {"listings": [row dicts], "log": [row dicts]}.
+    """Add what a run collected: saved = {"listings": [row dicts]}.
     New listings go to the raw layer (one parquet file) and to the lake. Listings already in the lake are skipped."""
     run_time = datetime.now(timezone.utc)
     t = schema.table
@@ -77,19 +77,8 @@ def save(con, saved):
     n = count(con, f"new_{t}")
     if n:                                                       # raw layer first
         con.execute(f"copy (select * from new_{t}) to '{q(raw_path(t, run_time))}' (format parquet)")
-    print(f"raw {t}: {n:,} new rows")
-
-    con.execute("begin")
-    try:
         con.execute(f"insert into lake.{t} by name select * from new_{t}")
-        log_cols = list(schema.tables["log"])
-        for row in saved["log"]:
-            con.execute(f"insert into lake.log ({', '.join(log_cols)}) values ({', '.join('?' * len(log_cols))})",
-                        [row.get(c) for c in log_cols])
-        con.execute("commit")
-    except Exception:
-        con.execute("rollback")
-        raise
+    print(f"raw {t}: {n:,} new rows")
     return n
 
 
