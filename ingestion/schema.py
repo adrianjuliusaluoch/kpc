@@ -29,9 +29,7 @@ columns = {
 }
 
 tables = {
-    table: columns,
-    "log": {"started_at": "TIMESTAMP", "search_sort": "VARCHAR", "pages_read": "INTEGER", "new_listings": "INTEGER",
-            "site_total": "INTEGER", "ended_at_page": "INTEGER", "outcome": "VARCHAR"},
+    table: columns
 }
 
 
