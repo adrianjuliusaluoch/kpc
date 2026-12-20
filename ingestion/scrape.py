@@ -89,7 +89,6 @@ def crawl(pool, search, sort, known, tried, pages_limit, saved):
     url = f"{searches[search]}&sort={sort}"
     partition = f"{search}/{sort}"
     print(f"\n{partition} ({sorts[sort]})")
-    started = datetime.now()
     seen, new, pages_read, last_ok, total, last_page = set(), 0, 0, 0, None, None
     outcome = "interrupted"
     try:
@@ -119,9 +118,6 @@ def crawl(pool, search, sort, known, tried, pages_limit, saved):
     except BaseException:
         outcome = "interrupted"
         raise
-    finally:
-        saved["log"].append({"started_at": started, "search_sort": partition, "pages_read": pages_read,
-                             "new_listings": new, "site_total": total, "ended_at_page": last_ok, "outcome": outcome})
     return {"partition": partition, "pages": pages_read, "new": new, "end_page": last_ok, "outcome": outcome,
             "seen": len(seen)}
 
@@ -132,7 +128,7 @@ def main(chosen_searches, chosen_sorts, pages_limit=max_pages):
     lake.create_tables(con)
     known = lake.known_ids(con)
     tried = set()            # listings opened in this run (so one that fails is not retried over and over)
-    saved = {"listings": [], "log": []}
+    saved = {"listings": []}
     print(f"{len(known)} listings in the lake; reading {', '.join(chosen_searches)}, "
           f"sorts {', '.join(map(str, chosen_sorts))}")
 
