@@ -19,7 +19,7 @@ def files_in_bucket():
 if __name__ == "__main__":
     run = "--run" in sys.argv
     con = lake.connect()
-    listings_before = lake.count(con, "lake.listings")
+    listings_before = lake.count(con, "lake.prices")
     print(f"listings: {listings_before:,} rows")
     print(f"files under {PREFIX}: {files_in_bucket()}")
     if not run:
@@ -34,7 +34,7 @@ if __name__ == "__main__":
     print(f"deleted {len(deleted)} files")
 
     print(f"files under {PREFIX}: {files_in_bucket()}")
-    listings_after = lake.count(con, "lake.listings")
+    listings_after = lake.count(con, "lake.prices")
     print(f"listings: {listings_after:,} rows")
     if listings_after != listings_before:
         raise SystemExit("the listings count changed: check the lake")
