@@ -1,0 +1,42 @@
+name: KPC lake maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Tick to actually merge small files, expire old versions and delete the leftovers. Unticked = dry run"
+        type: boolean
+        default: false
+      days:
+        description: "Keep this many days of old versions"
+        type: number
+        default: 1
+
+concurrency:
+  group: kpc-scrape
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HF_NAMESPACE: ${{ secrets.HF_NAMESPACE }}
+      HF_BUCKET: ${{ secrets.HF_BUCKET }}
+      HF_S3_KEY_ID: ${{ secrets.HF_S3_KEY_ID }}
+      HF_S3_SECRET: ${{ secrets.HF_S3_SECRET }}
+      PG_CATALOG: ${{ secrets.PG_CATALOG }}
+      RUN: ${{ inputs.run }}
+      DAYS: ${{ inputs.days || '1' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Maintain the lake
+        run: |
+          FLAG=""
+          if [ "$RUN" = "true" ]; then FLAG="--run"; fi
+          python ingestion/maintain.py --days "$DAYS" $FLAG
